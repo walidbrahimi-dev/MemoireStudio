@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { Block, CoverModel, LayoutSpec } from '../lib/model';
 import { coverLines } from '../lib/cover/models';
 import { mmToPx } from '../lib/utils';
@@ -120,12 +120,56 @@ function BlockView({ block, layout }: { block: Block; layout: LayoutSpec }) {
   }
 }
 
+/** Une feuille A4 réduite pour tenir dans la largeur disponible. */
+function Sheet({
+  widthPx,
+  heightPx,
+  scale,
+  children,
+}: {
+  widthPx: number;
+  heightPx: number;
+  scale: number;
+  children: ReactNode;
+}) {
+  return (
+    <div className="sheet-frame" style={{ width: widthPx * scale, height: heightPx * scale }}>
+      <div className="sheet" style={{ transform: `scale(${scale})`, width: widthPx, height: heightPx }}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export default function PreviewPane({ layout, blocks, cover }: Props) {
   const [pages, setPages] = useState<Block[][]>([]);
+  const [fit, setFit] = useState(1);
   const measureRef = useRef<HTMLDivElement | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null);
 
+  const pageWidthPx = mmToPx(layout.pageWidthMm);
+  const pageHeightPx = mmToPx(layout.pageHeightMm);
   const contentWidthPx = mmToPx(layout.pageWidthMm - layout.margins.left - layout.margins.right);
   const contentHeightPx = mmToPx(layout.pageHeightMm - layout.margins.top - layout.margins.bottom);
+
+  /* Largeur utile → échelle : la feuille reste lisible sans scroll horizontal. */
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const update = () => {
+      const w = host.clientWidth;
+      if (!w) return;
+      setFit(Math.min(1, (w - 2) / pageWidthPx));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(host);
+    window.addEventListener('resize', update);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', update);
+    };
+  }, [pageWidthPx]);
 
   useLayoutEffect(() => {
     const host = measureRef.current;
@@ -154,66 +198,34 @@ export default function PreviewPane({ layout, blocks, cover }: Props) {
     if (current.length) out.push(current);
     setPages(out.length ? out : [[]]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocks, layout, contentHeightPx, contentWidthPx]);
+  }, [blocks, layout, contentHeightPx, contentWidthPx, fit]);
 
   const pageStyle: CSSProperties = {
-    width: `${layout.pageWidthMm}mm`,
-    height: `${layout.pageHeightMm}mm`,
     paddingTop: `${layout.margins.top}mm`,
     paddingBottom: `${layout.margins.bottom}mm`,
     paddingLeft: `${layout.margins.left}mm`,
     paddingRight: `${layout.margins.right}mm`,
     fontFamily: layout.fontFamily,
     fontSize: `${layout.fontSizePt}pt`,
-    color: '#111',
   };
 
-  const coverStyle: CSSProperties = {
-    ...pageStyle,
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'center',
-  };
+  if (!blocks.length) {
+    return (
+      <div className="preview-empty" ref={hostRef}>
+        <img src="/logo.png" alt="" />
+        <strong>Votre document apparaîtra ici</strong>
+        <span>Déposez un mémoire (.docx) à l’étape 1 pour voir la mise en page et la page de garde.</span>
+      </div>
+    );
+  }
 
   return (
-    <div className="preview-wrap">
-      {/* Page de garde */}
-      <div className="sheet" style={coverStyle}>
-        {cover.logoDataUrl && (
-          <img src={cover.logoDataUrl} alt="logo" style={{ maxHeight: '24mm', marginBottom: '6mm' }} />
-        )}
-        {coverLines(cover).map((line, i) => (
-          <div
-            key={i}
-            style={{
-              width: '100%',
-              textAlign: line.align,
-              fontWeight: line.bold ? 700 : 400,
-              fontStyle: line.italic ? 'italic' : 'normal',
-              fontSize: `${line.sizePt}pt`,
-              marginBottom: `${line.spaceAfterPt}pt`,
-              textTransform: line.uppercase ? 'uppercase' : 'none',
-              letterSpacing: line.uppercase ? '0.02em' : 0,
-              lineHeight: 1.35,
-            }}
-          >
-            {line.text || '\u00a0'}
-          </div>
-        ))}
-        <div className="page-label">page de garde (non numérotée)</div>
-      </div>
-
+    <div className="preview-wrap" ref={hostRef}>
       {/* Mesure hors écran */}
       <div
         className="sheet measure"
         ref={measureRef}
-        style={{
-          ...pageStyle,
-          width: `${contentWidthPx}px`,
-          height: 'auto',
-          padding: 0,
-          boxShadow: 'none',
-        }}
+        style={{ ...pageStyle, width: `${contentWidthPx}px`, height: 'auto', padding: 0 }}
         aria-hidden="true"
       >
         {blocks.map((block) => (
@@ -221,17 +233,47 @@ export default function PreviewPane({ layout, blocks, cover }: Props) {
         ))}
       </div>
 
-      {/* Pages */}
-      {pages.map((pageBlocks, i) => (
-        <div className="sheet" style={pageStyle} key={i}>
-          {pageBlocks.map((block) => (
-            <BlockView key={block.id} block={block} layout={layout} />
-          ))}
-          {layout.showPageNumbers && <div className="page-label">{i + 1}</div>}
-        </div>
-      ))}
+      <div className="preview-stack">
+        {/* Page de garde */}
+        <Sheet widthPx={pageWidthPx} heightPx={pageHeightPx} scale={fit}>
+          <div style={{ ...pageStyle, height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+            {cover.logoDataUrl && (
+              <img src={cover.logoDataUrl} alt="logo" style={{ maxHeight: '24mm', marginBottom: '6mm' }} />
+            )}
+            {coverLines(cover).map((line, i) => (
+              <div
+                key={i}
+                style={{
+                  width: '100%',
+                  textAlign: line.align,
+                  fontWeight: line.bold ? 700 : 400,
+                  fontStyle: line.italic ? 'italic' : 'normal',
+                  fontSize: `${line.sizePt}pt`,
+                  marginBottom: `${line.spaceAfterPt}pt`,
+                  textTransform: line.uppercase ? 'uppercase' : 'none',
+                  letterSpacing: line.uppercase ? '0.02em' : 0,
+                  lineHeight: 1.35,
+                }}
+              >
+                {line.text || '\u00a0'}
+              </div>
+            ))}
+            <div className="page-label">page de garde (non numérotée)</div>
+          </div>
+        </Sheet>
 
-      {blocks.length === 0 && <p className="empty">Déposez un mémoire (.docx) pour voir l’aperçu.</p>}
+        {/* Pages */}
+        {pages.map((pageBlocks, i) => (
+          <Sheet key={i} widthPx={pageWidthPx} heightPx={pageHeightPx} scale={fit}>
+            <div style={{ ...pageStyle, height: '100%' }}>
+              {pageBlocks.map((block) => (
+                <BlockView key={block.id} block={block} layout={layout} />
+              ))}
+              {layout.showPageNumbers && <div className="page-label">{i + 1}</div>}
+            </div>
+          </Sheet>
+        ))}
+      </div>
     </div>
   );
 }

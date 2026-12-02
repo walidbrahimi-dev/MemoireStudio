@@ -116,25 +116,23 @@ export default function LayoutPanel({ layout, onChange, disabled }: Props) {
       </div>
 
       <div className="row">
-        <label className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <label className="check">
           <input
             type="checkbox"
             disabled={disabled}
             checked={layout.justify}
             onChange={(e) => onChange({ ...layout, justify: e.target.checked })}
-            style={{ width: 'auto' }}
           />
-          Texte justifié
+          <span>Texte justifié</span>
         </label>
-        <label className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <label className="check">
           <input
             type="checkbox"
             disabled={disabled}
             checked={layout.showPageNumbers}
             onChange={(e) => onChange({ ...layout, showPageNumbers: e.target.checked })}
-            style={{ width: 'auto' }}
           />
-          Numéros de page
+          <span>Numéros de page</span>
         </label>
       </div>
 
